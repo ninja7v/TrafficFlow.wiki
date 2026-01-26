@@ -136,6 +136,22 @@ clang-tidy
 ```cmd
 cmake -S . -B build
 cmake --build build --config Debug
+cd build
+ctest -C Debug --output-on-failure
+```
+A coverage of at least 80% is required. The check is intreated in the pipeline and generated using **gcovr**.
+See it in Linux:
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DENABLE_COVERAGE=ON
+cmake --build build
+cd build
+ctest --output-on-failure
+gcovr -r .. \
+      --exclude-directories "Tests|Dependencies" \
+      --exclude '/usr/.*' \
+      --exclude '.*gtest.*' \
+      --fail-under-line 80 \
+      --print-summary
 ```
 
 # Doxygen
