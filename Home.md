@@ -128,7 +128,7 @@ So far 2 ML methods have been implemented, deriving the IntersectionOperator:
 ---
 # Tests
 Some checks and tests are integrated in the GitHub workflow thanks to the *.github/workflows/ci.yml* file:
-* Clang-Tidy: analyze and format the code
+* Clang-Tidy: analyze and format the code (install from [LLVM](https://github.com/llvm/llvm-project/releases))
 ```cmd
 clang-tidy src/main.cpp
 ```
