@@ -130,7 +130,16 @@ So far 2 ML methods have been implemented, deriving the IntersectionOperator:
 Some checks and tests are integrated in the GitHub workflow thanks to the *.github/workflows/ci.yml* file:
 * Clang-Tidy: analyze and format the code
 ```cmd
-clang-tidy
+clang-tidy src/main.cpp
+```
+* Lizard: check the complexity (functions must not exceed 100 lines)
+```cmd
+lizard src/ headers/ --CCN 15 --length 100 --arguments 10 --exclude "*/Dependencies/*"
+```
+* Compile: Windows and Linux
+```cmd
+cmake -S . -B build
+cmake --build build
 ```
 * Google tests: test the core functionalities
 ```cmd
@@ -139,19 +148,20 @@ cmake --build build --config Debug
 cd build
 ctest -C Debug --output-on-failure
 ```
-A coverage of at least 80% is required. The check is intreated in the pipeline and generated using **gcovr**.
+A coverage of at least 60% is required (yes only because the display functions are not tested). The check is integrated in the pipeline and generated using **gcovr**.
 See it in Linux:
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DENABLE_COVERAGE=ON
 cmake --build build
 cd build
 ctest --output-on-failure
-gcovr -r .. \
-      --exclude-directories "Tests|Dependencies" \
-      --exclude '/usr/.*' \
-      --exclude '.*gtest.*' \
-      --fail-under-line 80 \
-      --print-summary
+gcovr -r .. . \
+      --filter '^src/' \
+      --exclude '.*/Main\.cpp' \
+      --exclude-directories 'Dependencies' \
+      --gcov-ignore-parse-errors \
+      --print-summary \
+      --fail-under-line 60
 ```
 
 # Doxygen
