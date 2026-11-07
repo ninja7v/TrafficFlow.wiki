@@ -250,7 +250,179 @@ doxygen
 This will generate a *html/* folder. Open *html/index.html* to have the main overview.
 
 ## Class diagram
-**To do**
+Main classes with their key attributes and methods (`+` public, `-` private, underlined: static, italic: abstract).
+
+Relations: ◆ owns (destroyed with it), ◇ shares or holds, → points to, ▷ inherits / implements, dashed arrow: uses.
+
+```mermaid
+classDiagram
+    direction TB
+
+    class Network {
+        -Map map
+        -vector~Intersection~ Intersections
+        -vector~Road~ Roads
+        -list~Vehicle~ Vehicles
+        -IntersectionOperator globalOperator
+        -double simulationTime
+        -int completedVehicles
+        +Network(seed)
+        +displayNetwork(maxFrames)
+        +step()
+        +setOperator(op)
+        +setTerminalOutput(enabled)
+        +getCompletedVehicles() int
+        +getSimulationTime() double
+        -addVehicle()
+        -render()
+        -renderControlPanel()
+    }
+
+    class Map {
+        -Road connections[][]$
+        -double cost[][]$
+        -double live_cost[][]$
+        +track(begin, end)$ list~Road~
+        +getConnection(a, b) Road
+        +setConnection(a, b, road)
+        +updateConnection(road)
+    }
+
+    class Intersection {
+        -int idIntersection
+        -vector~Road~ inputRoads
+        -int currentGreenRoadIndex
+        -IntersectionOperator op
+        +isRed(idRoad) bool
+        +addInputRoad(road)
+        +update(simulationTime)
+        +setOperator(op)
+        +computeHeuristicAction() int
+        -constructState() vector~int~
+        -calculateReward() double
+        +displayIntersection()
+    }
+
+    class Road {
+        -int idRoad
+        -Intersection i1
+        -Intersection i2
+        -double length
+        -list~Vehicle~ Vehicles
+        +addVehicle(vehicle)
+        +removeVehicle()
+        +moveVehicles()
+        +canEnter(vehicle) bool
+        +isFull() bool
+        +getQueueLength() int
+        +getNumberOfDepartedVehicles() int
+        +getVehicleStats(average) tuple
+        +displayRoad()
+        +displayLight()
+    }
+
+    class Vehicle {
+        <<abstract>>
+        -double speed
+        -vector~double~ position
+        -Intersection destination
+        -list~Road~ itinerary
+        +moveToVehicle(vehicle)
+        +moveToIntersection(intersection, idRoad)
+        +nextRoad() Road
+        +updateItinerary()
+        +distance(obstacle) double
+        +displayVehicle()
+        +getSpeedMax()* double
+        +getAcceleration()* double
+        +getWidth()* double
+        +getHeight()* double
+        +getColor()* array
+        +is2Wheeler()* bool
+    }
+    class Car
+    class Truck
+    class Bike
+
+    class IntersectionOperator {
+        <<interface>>
+        +decide(state, availableActions)* int
+        +learn(state, action, reward, nextState, availableActions)*
+    }
+
+    class QLearningOperator {
+        -map qTable
+        -double epsilon
+        +decide(state, availableActions) int
+        +learn(state, action, reward, nextState, availableActions)
+    }
+
+    class DeepRLOperator {
+        -NeuralNetwork policyNetwork
+        -NeuralNetwork targetNetwork
+        -vector~Experience~ replayBuffer
+        -double epsilon
+        +decide(state, availableActions) int
+        +learn(state, action, reward, nextState, availableActions)
+    }
+
+    class NeuralNetwork {
+        -vector~Layer~ layers
+        -double learningRate
+        +predict(input) vector~double~
+        +train(input, target)
+    }
+
+    class Layer {
+        <<struct>>
+        +weights
+        +biases
+    }
+
+    class graph {
+        <<namespace>>
+        +stronglyConnectedComponents(nbNodes, edges)$ vector~int~
+        +isStronglyConnected(nbNodes, edges)$ bool
+        +orientEdges(nbNodes, edges, oneWayRatio, rng)$ vector~Edge~
+    }
+
+    class constants {
+        <<namespace>>
+        +boost
+        +nbVehicleMax
+        +learningType
+        +oneWayRoadRatio
+        +trafficLightPeriod
+        +updateBoostDependentConstants()$
+    }
+
+    Network "1" *-- "1" Map
+    Network "1" *-- "*" Intersection
+    Network "1" *-- "*" Road
+    Network "1" o-- "*" Vehicle
+    Network o-- IntersectionOperator : Q-learning / DQN
+    Network ..> graph : builds roads with
+    Network ..> constants : reads / tweaks
+
+    Map --> "*" Road : connections
+
+    Intersection --> "*" Road : input roads
+    Intersection o-- "0..1" IntersectionOperator : decides green light
+
+    Road --> "2" Intersection : start / end
+    Road o-- "*" Vehicle : vehicles on it
+
+    Vehicle --> "*" Road : itinerary
+    Vehicle --> "1" Intersection : destination
+    Vehicle <|-- Car
+    Vehicle <|-- Truck
+    Vehicle <|-- Bike
+
+    IntersectionOperator <|.. QLearningOperator
+    IntersectionOperator <|.. DeepRLOperator
+    DeepRLOperator *-- "2" NeuralNetwork : policy / target
+    NeuralNetwork *-- "*" Layer
+```
 
 ---
 💬 Contributions, feedback, and ideas are always welcome!
