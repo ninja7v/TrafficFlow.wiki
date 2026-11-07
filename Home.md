@@ -23,14 +23,22 @@ What's next? 3D display? Model-based RL? :)
 
 ---
 # 🚀 Quick start
-This project uses CMake for easy cross-platform builds.
+This project uses CMake for easy cross-platform builds (Windows, Linux, macOS).
 
 ## Clone/Download the repo
 ```cmd
 git clone https://github.com/ninja7v/Traffic-Simulator.git
 cd Traffic-Simulator
 ```
-### Compile and run
+## Prerequisites
+* CMake 3.16+ and a C++20 compiler (MSVC, MinGW-w64, GCC, Clang)
+* OpenGL and GLFW:
+  * **Windows (MSVC)**: nothing to install, GLFW is bundled.
+  * **Windows (MinGW / Clang)**: nothing to install, GLFW is downloaded and built automatically (an installed GLFW is used if found).
+  * **Linux**: `sudo apt install libglfw3-dev libgl1-mesa-dev`
+  * **macOS**: `brew install glfw` (configure with `-DCMAKE_PREFIX_PATH=$(brew --prefix)` if CMake does not find it)
+
+## Compile and run
 ```cmd
 cmake -S . -B build
 cmake --build build
@@ -39,22 +47,36 @@ cmake --build build
 Or even faster in Visual Studio Code: open the project and hit F5.
 
 Once launched, a window pops up with a random traffic network running until you close it.
+
+Options:
+```cmd
+./build/TrafficFlow --terminal_output   # print the whole control panel in the terminal every 5 s
+./build/TrafficFlow --help
+```
+With Visual Studio (multi-configuration generator), the executables are in *build/Debug/* or *build/Release/*.
+
 ## Dependencies
 This project bundles only the needed parts of:
-- [GLFW](https://www.glfw.org/) (3.4)
-- [freeglut](https://github.com/freeglut/freeglut) (3.8.0)
-- [ImGui](https://github.com/ocornut/imgui) (v1.92.5)
-- [stb](https://github.com/nothings/stb) (v2.30)
-- [delaunator-cpp](https://github.com/delfrrr/delaunator-cpp) (3.0.1)
+- [GLFW](https://www.glfw.org/) (3.4): headers + prebuilt static library for MSVC
+- [ImGui](https://github.com/ocornut/imgui) (v1.92.5): core + GLFW and OpenGL2 backends
+- [stb](https://github.com/nothings/stb) (v2.30): image loading
+- [delaunator-cpp](https://github.com/delfrrr/delaunator-cpp) (3.0.1): Delaunay triangulation
 
 All of them are located in the *Dependencies/* folder.
 
+[GoogleTest](https://github.com/google/googletest) (1.17.0) is downloaded by CMake to build the tests.
+
 # Model
-* Between two intersections, there are 0, 1, or 2 oriented roads.
+* Between two intersections, there are 0, 1, or 2 oriented roads: a mix of one-way and two-way roads.
+* The network always guarantees at least one path between any two intersections.
 * Three vehicle types exist: car, truck, motorcycle — each with different speed/acceleration.
 * Physics is smooth: acceleration and braking are continuous, not jerky.
+* Vehicles keep a safety gap with the vehicle in front, stop at red lights, and only enter a road if there is room for them.
 * At any intersection, only **one** incoming road is green at a time.
-* The network always guarantees at least one path between any two intersections.
+* Time: the simulation advances by fixed steps of 1/60 s of simulated time, whatever the frame rate. The display runs separately, so the results do not depend on how fast the computer is.
+* The **boost** parameter speeds the simulation up: vehicle speeds and accelerations are multiplied by it, and the traffic light period (2 s) is divided by it.
+
+Positions are in grid units (the network is a 110 × 70 grid), vehicle and road sizes are in pixels (1 grid unit = 8 pixels).
 
 # Window
 The window is created with [GLFW](https://www.glfw.org/). The icon is loaded with [stb](https://github.com/nothings/stb).
@@ -64,23 +86,31 @@ It contains:
 * the simulation control panel
 
 # 🕸️ Network
-The network class controls everything.
-Elements of the network are displayed with [freeglut](https://github.com/freeglut/freeglut).
+The network class controls everything: it builds the network, runs the simulation steps and draws them.
+Elements of the network are drawn with OpenGL (fixed-function pipeline, through GLFW), so it runs on any OpenGL version.
+
+The simulation logic (`Network::step()`) does not need any window, which is used by the tests and the benchmark.
 
 ## ⚫ Intersection
-Intersections are placed randomly on a grid.
+Intersections are placed randomly on the grid, with a minimum gap between them.
 
 🚦 At each intersection, a traffic light is placed for each input road.
 
-Intersections have access to the IntersectionOperator that learns and decides which input road has green light.
+Intersections have access to the IntersectionOperator that learns and decides which input road has green light (see [Traffic light optimization](#traffic-light-optimization)).
 
-👁️ display: big black point with for the intersection, and small red/green points circled with a thin black bezel for the traffic lights.
+👁️ display: big black point for the intersection, and small red/green points circled with a thin black bezel for the traffic lights.
 
 ## 🛣️ Road
-Roads are constructed in between to connect the intersection and ensure an existing path. The Delaunay algorithm ([delaunator-cpp](https://github.com/delfrrr/delaunator-cpp)) is used for this to maximize the minimum angle to avoid road overlapping.
-Each road contain a list of vehicle.
+Roads are constructed in between to connect the intersections. The Delaunay algorithm ([delaunator-cpp](https://github.com/delfrrr/delaunator-cpp)) is used for this to maximize the minimum angle to avoid road overlapping.
 
-👁️ display: width grey line with thin light lines on the sides.
+Construction (see [src/Graph.cpp](https://github.com/ninja7v/Traffic-Simulator/tree/main/src)):
+1. Each side of the Delaunay triangles is a connection between 2 intersections.
+2. Each connection becomes a one-way road (random direction) with a probability `oneWayRoadRatio` (30% by default, see *src/Constants.cpp*), a two-way road otherwise.
+3. As long as some intersections cannot reach some others, a one-way road between two groups of intersections that cannot reach each other is made two-way. This always merges the two groups, so very few roads are changed, and in the end every intersection can reach every other one.
+
+Each road contains a list of vehicles.
+
+👁️ display: wide grey line with thin light lines on the sides.
 
 ## 🚗🚛🏍️ Vehicles
 There are 3 types of vehicle:
@@ -91,25 +121,32 @@ There are 3 types of vehicle:
 | 🏍️ Bike  | fast   | fast         |
 
 When created, a vehicle gets a target intersection. An optimum path is then calculated using the Dijkstra algorithm (see [src/Map.cpp](https://github.com/ninja7v/Traffic-Simulator/tree/main/src)) taking into account the live traffic (crowded roads cost more).
+If the next road of its path is full when it reaches an intersection, the vehicle looks for another path from there.
 
-👁️ display: rectangle with front and back lights. The back light turn red when braking.
+When a vehicle reaches its target, it leaves the network and counts as a completed trip.
+
+👁️ display: rectangle with front and back lights. The back light turns red when braking.
 
 # Control panel
 Some constants and parameters can be viewed and tweaked in the control panel for a quick overview. It’s also very useful for debugging.
 
 The non-modifiable displayed values are:
-* ML method used
-* number of intersection
-* number of vehicle
-* average time lost (to be see as a loss function) **To do**
+* number of intersections
+* number of vehicles
+* flow (completed trips per minute)
+* average speed (pixels per second)
+* average time lost (to be seen as a loss function) **To do**
 * FPS (Frames Per Second)
 
 The modifiable displayed values are:
 * boost parameter to speed up or slow down the simulation
-* maximum number of vehicle
-* flow (probability that a new vehicle arrives on a road)
+* maximum number of vehicles
+* operating method: Q-Learning, DQN (neural network) or Heuristic
+* pause / play button
 
 The panel is implemented with [ImGui](https://github.com/ocornut/imgui).
+
+With the `--terminal_output` option, the whole panel is also printed in the terminal every 5 seconds (otherwise a one-line summary is printed).
 
 👁️ display: Transparent windows with title, labels and sliders for the tunable parameters.
 
@@ -120,56 +157,97 @@ The panel is implemented with [ImGui](https://github.com/ocornut/imgui).
 # Traffic light optimization
 The class IntersectionOperator learns and decides to maximize the traffic flow.
 The Intersection class provides state, reward, action information, and the ML operators try to make the best use of them.
+A single operator is shared by all intersections, so what is learned at one intersection benefits the others.
+
+At each traffic light period (2 s / boost), each intersection:
+1. observes the **state**: the index of the green road, and for each input road its occupancy, the speed of its first vehicle and its usage (share of the vehicles arriving on that road), each in 3 levels
+2. gives the **reward** of the previous decision to the operator: number of vehicles that crossed the intersection during the period, minus a penalty for the vehicles waiting on the input roads
+3. asks the operator for the **action**: which input road gets the green light
 
 So far 2 ML methods have been implemented, deriving the IntersectionOperator:
-* Q-Learning in the QLearningOperator
-* Deep Reinforcement learning in the DeepRLOperator
+* Q-Learning in the QLearningOperator: a table of the expected future reward of each action in each state, with ε-greedy exploration (ε decreasing from 1 to 0.05)
+* Deep Reinforcement learning in the DeepRLOperator: a Deep Q-Network (neural network 2 × 64 hidden neurons) trained on a replay memory of the last 10 000 decisions, with a target network for stable learning
+
+They are compared with a hand-written **heuristic**: keep the green while the first vehicle is approaching and can go through, otherwise give it to the busiest road (full roads first) whose vehicles can actually leave, i.e. are not blocked by a full road downstream.
+
+## Results
+Flow in completed trips per simulated minute, over the first 10 minutes → after 50-60 minutes. Each seed is a different random network, the same for every method, with up to 70 vehicles:
+
+| Method | Seed 1 | Seed 2 | Seed 3 |
+|---|---|---|---|
+| DQN | 206 → **230** | 169 → **211** | 190 → **221** |
+| Q-learning | 167 → **198** | 154 → **177** | 166 → **187** |
+| Heuristic | 220 → 234 | 201 → 207 | 218 → 212 |
+| Fixed cycle *(baseline)* | 160 → 168 | 160 → 169 | 212 → 211 |
+| Random *(baseline)* | 116 → 129 | 106 → 136 | 143 → 147 |
+
+* Both learning methods improve the flow over time.
+* DQN learns fast and ends level with the hand-written heuristic: the neural network generalizes between similar traffic situations.
+* Q-learning beats the fixed cycle on 2 networks out of 3 but stays below the heuristic (it levels off around 185-205 after 3 hours): a table cannot generalize, and in a state never seen it chooses randomly.
+
+Lessons learned along the way:
+* **The reward matters most.** The first reward was the average speed loss of the approaching vehicles. It cannot tell 1 stopped car from 15, and it does not measure the flow. With it, Q-learning hardly learned.
+* **Gridlocks.** A traffic light kept green for a vehicle blocked downstream starves the other roads, and vehicles end up waiting for each other in a circle: the flow drops to 0 for good. Measuring the space on a road with consistent units, and never giving priority to a road whose vehicles cannot leave, fixed it.
+
+## Benchmark
+The results above are obtained with the headless benchmark (no window, much faster than real time):
+```cmd
+./build/benchmark <fixed|random|heuristic|qlearning|dqn> [seed=1] [minutes=60] [window=5]
+./build/benchmark dqn 1 60 10
+```
+For each time window, it prints the flow in trips per minute and, in brackets, the average number of vehicles in the network.
+The same seed gives the same network and traffic, so methods can be compared fairly.
 
 ---
 # Tests
 Some checks and tests are integrated in the GitHub workflow thanks to the *.github/workflows/ci.yml* file:
 * Clang-Tidy: analyze and format the code (install from [LLVM](https://github.com/llvm/llvm-project/releases))
 ```cmd
-clang-tidy src/main.cpp
+clang-tidy -p build src/Main.cpp
 ```
 * Lizard: check the complexity (functions must not exceed 100 lines)
 ```cmd
 lizard src/ headers/ --CCN 15 --length 100 --arguments 10 --exclude "*/Dependencies/*"
 ```
-* Compile: Windows and Linux
-```cmd
-cmake -S . -B build
-cmake --build build
-```
-* Google tests: test the core functionalities
+* Compile and test on every platform:
+
+| Platform | Compiler | Configuration |
+| -------- | -------- | ------------- |
+| Linux | GCC | Debug + coverage |
+| Linux | Clang | Release |
+| Windows | MSVC | Debug and Release |
+| Windows | MinGW-w64 GCC | Release |
+| macOS | AppleClang | Release |
+
+* Google tests: test the core functionalities (vehicles, roads, intersections, map, road network connectivity, operators, whole simulation without window, no gridlock)
 ```cmd
 cmake -S . -B build
 cmake --build build --config Debug
-cd build
-ctest -C Debug --output-on-failure
+ctest --test-dir build -C Debug --output-on-failure
 ```
-A coverage of at least 60% is required (yes only because the display functions are not tested). The check is integrated in the pipeline and generated using **gcovr**.
+On Linux, the pipeline runs the tests in a virtual screen (Xvfb), so the display is tested too.
+
+A coverage of at least 50% is required. The check is integrated in the pipeline and generated using **gcovr**.
 See it in Linux:
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DENABLE_COVERAGE=ON
 cmake --build build
-cd build
-ctest --output-on-failure
+ctest --test-dir build --output-on-failure
 gcovr -r .. . \
       --filter '^src/' \
       --exclude '.*/Main\.cpp' \
       --exclude-directories 'Dependencies' \
       --gcov-ignore-parse-errors \
       --print-summary \
-      --fail-under-line 60
+      --fail-under-line 50
 ```
 
 # Doxygen
 To learn more about the implementation details, have a look at the Doxygen documentation.
 ```cmd
-Doxygen
+doxygen
 ```
-This will generate a *html\* folder. Open the *html\index.html* to have the main overview.
+This will generate a *html/* folder. Open *html/index.html* to have the main overview.
 
 ## Class diagram
 **To do**
